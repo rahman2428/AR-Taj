@@ -17,7 +17,15 @@ export function resolveRenderEngine(
   }
 
   if (capabilities.supportsQuickLook) {
-    const hasUsdzAsset = options?.quickLookReady ?? Boolean(dish.assets.usdz && dish.assets.usdzReady);
+    const hasUsdzAsset =
+      options?.quickLookReady ??
+      Boolean(
+        (dish.assets.usdzVariants?.low ??
+          dish.assets.usdzVariants?.mid ??
+          dish.assets.usdzVariants?.high ??
+          dish.assets.usdz) &&
+          dish.assets.usdzReady
+      );
     return createQuickLookEngine({
       hasUsdzAsset
     });

@@ -10,9 +10,13 @@ export type FallbackDishKind =
   | "burger"
   | "dessert";
 
+export type ModelQuality = "low" | "mid" | "high";
+
 export interface DishAssetSet {
   glb?: string;
+  glbVariants?: Partial<Record<ModelQuality, string>>;
   usdz?: string;
+  usdzVariants?: Partial<Record<ModelQuality, string>>;
   usdzReady: boolean;
 }
 

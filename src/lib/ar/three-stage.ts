@@ -27,6 +27,7 @@ import {
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { getDishModelCandidates } from "./assets";
 import { gltfAssetCache } from "./asset-cache";
 import { createProceduralDish } from "./procedural-dish";
 import type { PerformanceTier, PlatformKind } from "./capabilities";
@@ -228,15 +229,17 @@ export class ThreeStageController {
   }
 
   preloadDish(dish: MenuDish) {
-    if (dish.assets.glb) {
+    const firstModelUrl = getDishModelCandidates(dish)[0]?.url;
+
+    if (firstModelUrl) {
       if (
         this.capabilities.performanceTier === "high" &&
         this.capabilities.presentationMode !== "camera"
       ) {
-        gltfAssetCache.preload(dish.assets.glb);
+        gltfAssetCache.preload(firstModelUrl);
       } else {
         // For mobile/balanced tiers, warm the binary first and defer heavy parsing.
-        gltfAssetCache.preloadBinary(dish.assets.glb);
+        gltfAssetCache.preloadBinary(firstModelUrl);
       }
     }
 
@@ -290,6 +293,8 @@ export class ThreeStageController {
         this.applyPlacementOrientation(this.stableQuaternion);
       }
     }
+
+    void this.upgradePrototype(dish, requestId, prototype.userData.modelCandidateIndex ?? -1);
   }
 
   async enterImmersiveAr() {
@@ -503,7 +508,16 @@ export class ThreeStageController {
   }
 
   private async buildPrototype(dish: MenuDish) {
-    const { source, usedFallback } = await this.loadDishSource(dish);
+    const { source, usedFallback, candidateIndex } = await this.loadDishSource(dish);
+    return this.createPrototype(dish, source, usedFallback, candidateIndex);
+  }
+
+  private createPrototype(
+    dish: MenuDish,
+    source: Object3D,
+    usedFallback: boolean,
+    candidateIndex: number
+  ) {
     this.prepareMaterials(source);
 
     const box = new Box3().setFromObject(source);
@@ -524,6 +538,7 @@ export class ThreeStageController {
     wrapper.scale.setScalar(normalisedScale);
     wrapper.position.y = dish.visual.pedestalHeight;
     wrapper.userData.prototypeFallback = usedFallback;
+    wrapper.userData.modelCandidateIndex = candidateIndex;
 
     return wrapper;
   }
@@ -541,7 +556,7 @@ export class ThreeStageController {
 
     const request = this.buildPrototype(dish)
       .then((prototype) => {
-        if (!(dish.assets.glb && this.isFallbackPrototype(prototype))) {
+        if (!(getDishModelCandidates(dish).length > 0 && this.isFallbackPrototype(prototype))) {
           rememberSharedPrototype(dish.id, prototype);
         }
         sharedPrototypePending.delete(dish.id);
@@ -558,7 +573,7 @@ export class ThreeStageController {
   private async getPrototypeForDish(dish: MenuDish) {
     const resolved = sharedPrototypeResolved.get(dish.id);
     if (resolved) {
-      if (dish.assets.glb && this.isFallbackPrototype(resolved)) {
+      if (getDishModelCandidates(dish).length > 0 && this.isFallbackPrototype(resolved)) {
         sharedPrototypeResolved.delete(dish.id);
       } else {
         touchSharedPrototype(dish.id, resolved);
@@ -572,7 +587,7 @@ export class ThreeStageController {
 
     const request = this.buildPrototype(dish)
       .then((prototype) => {
-        if (!(dish.assets.glb && this.isFallbackPrototype(prototype))) {
+        if (!(getDishModelCandidates(dish).length > 0 && this.isFallbackPrototype(prototype))) {
           rememberSharedPrototype(dish.id, prototype);
         }
         sharedPrototypePending.delete(dish.id);
@@ -589,41 +604,98 @@ export class ThreeStageController {
   }
 
   private async loadDishSource(dish: MenuDish) {
-    if (!dish.assets.glb) {
+    const candidates = getDishModelCandidates(dish);
+
+    if (candidates.length === 0) {
       return {
         source: createProceduralDish(dish),
-        usedFallback: true
+        usedFallback: true,
+        candidateIndex: -1
       };
     }
 
-    try {
-      const asset = await gltfAssetCache.load(dish.assets.glb);
-      return {
-        source: cloneSkeleton(asset.scene),
-        usedFallback: false
-      };
-    } catch (firstError) {
-      gltfAssetCache.invalidate(dish.assets.glb);
+    let lastError: unknown;
+    for (let candidateIndex = 0; candidateIndex < candidates.length; candidateIndex += 1) {
+      const candidate = candidates[candidateIndex];
+      try {
+        const asset = await gltfAssetCache.load(candidate.url);
+        return {
+          source: cloneSkeleton(asset.scene),
+          usedFallback: false,
+          candidateIndex
+        };
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    if (process.env.NODE_ENV !== "production") {
+      console.warn(
+        `[AR] GLB load failed for ${dish.id}; using procedural fallback.`,
+        lastError
+      );
+    }
+
+    return {
+      source: createProceduralDish(dish),
+      usedFallback: true,
+      candidateIndex: candidates.length - 1
+    };
+  }
+
+  private async upgradePrototype(dish: MenuDish, requestId: number, currentCandidateIndex: number) {
+    const candidates = getDishModelCandidates(dish);
+
+    for (
+      let candidateIndex = currentCandidateIndex + 1;
+      candidateIndex < candidates.length;
+      candidateIndex += 1
+    ) {
+      if (requestId !== this.loadVersion || this.currentDish?.id !== dish.id) {
+        return;
+      }
+
+      const candidate = candidates[candidateIndex];
+      const activeIndex = this.activePrototype?.userData.modelCandidateIndex ?? -1;
+      if (
+        candidate.quality === "original" &&
+        candidates[activeIndex]?.quality === "high"
+      ) {
+        continue;
+      }
 
       try {
-        const retriedAsset = await gltfAssetCache.load(dish.assets.glb);
-        return {
-          source: cloneSkeleton(retriedAsset.scene),
-          usedFallback: false
-        };
-      } catch (retryError) {
-        if (process.env.NODE_ENV !== "production") {
-          console.warn(
-            `[AR] GLB load failed for ${dish.id} (${dish.assets.glb}); using procedural fallback.`,
-            firstError,
-            retryError
-          );
+        const asset = await gltfAssetCache.load(candidate.url);
+
+        if (requestId !== this.loadVersion || this.currentDish?.id !== dish.id) {
+          return;
         }
 
-        return {
-          source: createProceduralDish(dish),
-          usedFallback: true
-        };
+        const prototype = this.createPrototype(
+          dish,
+          cloneSkeleton(asset.scene),
+          false,
+          candidateIndex
+        );
+        this.activePrototype = prototype;
+        this.mountPreviewClone();
+
+        if (this.activePlacedObject) {
+          this.replacePlacedClone();
+          if (this.hasStablePose) {
+            this.applyPlacementOrientation(this.stableQuaternion);
+          }
+        }
+
+        const sharedPrototype = sharedPrototypeResolved.get(dish.id);
+        if (
+          !sharedPrototype ||
+          (sharedPrototype.userData.modelCandidateIndex ?? -1) < candidateIndex
+        ) {
+          rememberSharedPrototype(dish.id, prototype);
+        }
+      } catch {
+        // A missing quality variant should not block the next quality or the existing model.
       }
     }
   }

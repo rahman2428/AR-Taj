@@ -27,40 +27,82 @@ src/
     menu/                  Menu catalog and typed metadata
 public/
   models/                  GLB assets for viewer + WebXR
-  models/usdz/             Expected USDZ files for Apple Quick Look
+    <dish-slug>/
+      low/                 Small, fast first-render model
+      mid/                 Balanced detail model
+      high/                Final-detail model
+  models/usdz/
+    <dish-slug>/
+      low/                 USDZ for fast iPhone Quick Look launch
+      mid/                 Balanced-detail USDZ
+      high/                Final-detail USDZ
 ```
 
 ## Asset Pipeline
 
 Each dish is defined once in `src/lib/menu/catalog.ts` and maps to:
 
-- `assets.glb` for WebXR and the 3D viewer
-- `assets.usdz` for Apple Quick Look
+- `assets.glbVariants.low`, `.mid`, and `.high` for progressive WebXR and 3D viewer loading
+- `assets.usdzVariants.low`, `.mid`, and `.high` for iPhone Apple Quick Look
+- `assets.glb` as a backwards-compatible fallback while quality variants are being prepared
+- `assets.usdz` as a backwards-compatible Quick Look fallback
 - a procedural fallback if the GLB is missing or still in production
 
-The current project already includes real GLB files for:
+The first available model is displayed immediately. The next configured quality is loaded in the
+background and replaces it when ready, continuing in low → mid → high order. A failed or
+not-yet-added quality is skipped, and existing `assets.glb` URLs remain supported.
 
-- Garden Citrus Salad
-- Stone Oven Pizza
-- Roasted Chicken Platter
-- Oven Grilled Chicken
-- Smokehouse Burger
-- Crispy Burger & Fries
-- Creamy Herb Spaghetti
-- Momo Basket
+Add GLB files under `public/models/<dish-slug>/<quality>/`, using the corresponding dish's model
+filename. For example:
+
+```text
+public/models/garden-citrus-salad/low/garden-citrus-salad.glb
+public/models/garden-citrus-salad/mid/garden-citrus-salad.glb
+public/models/garden-citrus-salad/high/garden-citrus-salad.glb
+```
+
+For iPhone Quick Look, add USDZ versions under `public/models/usdz/<dish-slug>/<quality>/`.
+Quick Look opens the lowest available file immediately. The app downloads the next USDZ versions
+in order and uses the highest successfully loaded URL on the next launch; iOS Quick Look cannot
+replace a model inside an already-open native session.
+
+```text
+public/models/usdz/garden-citrus-salad/low/garden-citrus-salad.usdz
+public/models/usdz/garden-citrus-salad/mid/garden-citrus-salad.usdz
+public/models/usdz/garden-citrus-salad/high/garden-citrus-salad.usdz
+```
+
+Set the matching URLs in that dish's asset variants in `src/lib/menu/catalog.ts`:
+
+```ts
+glbVariants: {
+  low: "/models/garden-citrus-salad/low/garden-citrus-salad.glb",
+  mid: "/models/garden-citrus-salad/mid/garden-citrus-salad.glb",
+  high: "/models/garden-citrus-salad/high/garden-citrus-salad.glb"
+},
+usdzVariants: {
+  low: "/models/usdz/garden-citrus-salad/low/garden-citrus-salad.usdz",
+  mid: "/models/usdz/garden-citrus-salad/mid/garden-citrus-salad.usdz",
+  high: "/models/usdz/garden-citrus-salad/high/garden-citrus-salad.usdz"
+}
+```
+
+Adjacent dishes and background warming preload only the first configured quality. Use new filenames
+when replacing deployed models because model URLs are cached as immutable static assets.
 
 `Caramel Dessert Cup` is intentionally shipped as a procedural placeholder so the experience remains complete while production assets are prepared.
 
 ## iOS Quick Look
 
-The Quick Look bridge is already wired in, but native iPhone AR only becomes launchable when matching USDZ files are added under `public/models/usdz/`.
+The Quick Look bridge is already wired in, but native iPhone AR only becomes launchable when USDZ
+files are added and `usdzReady` is enabled for that dish in `src/lib/menu/catalog.ts`.
 
 Example:
 
 ```text
-public/models/usdz/garden-citrus-salad.usdz
-public/models/usdz/stone-oven-pizza.usdz
-public/models/usdz/momo-basket.usdz
+public/models/usdz/garden-citrus-salad/low/garden-citrus-salad.usdz
+public/models/usdz/garden-citrus-salad/mid/garden-citrus-salad.usdz
+public/models/usdz/garden-citrus-salad/high/garden-citrus-salad.usdz
 ```
 
 Once `usdzReady` is flipped to `true` for a dish in `src/lib/menu/catalog.ts`, the iOS CTA automatically changes from a prepared state to a live Quick Look launcher.

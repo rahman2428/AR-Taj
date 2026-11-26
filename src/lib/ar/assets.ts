@@ -1,6 +1,13 @@
 import type { DeviceCapabilities } from "./capabilities";
 import { gltfAssetCache } from "./asset-cache";
-import type { MenuDish } from "@/lib/menu/types";
+import type { MenuDish, ModelQuality } from "@/lib/menu/types";
+
+export interface DishModelCandidate {
+  quality: ModelQuality | "original";
+  url: string;
+}
+
+export type DishUsdzCandidate = DishModelCandidate;
 
 export interface DishAssetSelection {
   previewGlb: string | null;
@@ -27,6 +34,48 @@ interface AssetLoadingProfile {
   backgroundUsdzBudget: number;
   immediateGlbWarm: number;
   immediateUsdzWarm: number;
+}
+
+const MODEL_QUALITY_ORDER: ModelQuality[] = ["low", "mid", "high"];
+
+export function getDishModelCandidates(dish: MenuDish): DishModelCandidate[] {
+  const candidates: DishModelCandidate[] = [];
+  const seen = new Set<string>();
+
+  MODEL_QUALITY_ORDER.forEach((quality) => {
+    const url = dish.assets.glbVariants?.[quality];
+
+    if (url && !seen.has(url)) {
+      seen.add(url);
+      candidates.push({ quality, url });
+    }
+  });
+
+  if (dish.assets.glb && !seen.has(dish.assets.glb)) {
+    candidates.push({ quality: "original", url: dish.assets.glb });
+  }
+
+  return candidates;
+}
+
+export function getDishUsdzCandidates(dish: MenuDish): DishUsdzCandidate[] {
+  const candidates: DishUsdzCandidate[] = [];
+  const seen = new Set<string>();
+
+  MODEL_QUALITY_ORDER.forEach((quality) => {
+    const url = dish.assets.usdzVariants?.[quality];
+
+    if (url && !seen.has(url)) {
+      seen.add(url);
+      candidates.push({ quality, url });
+    }
+  });
+
+  if (dish.assets.usdz && !seen.has(dish.assets.usdz)) {
+    candidates.push({ quality: "original", url: dish.assets.usdz });
+  }
+
+  return candidates;
 }
 
 type NavigatorWithConnection = Navigator & {
@@ -214,17 +263,19 @@ export function resolveDishAssets(
   capabilities: DeviceCapabilities
 ): DishAssetSelection {
   const neighbors = getAdjacentDishes(dishes, currentIndex);
+  const modelUrl = getDishModelCandidates(dish)[0]?.url;
+  const usdzUrl = getDishUsdzCandidates(dish)[0]?.url;
   const preloadGlbs =
     capabilities.performanceTier === "constrained"
-      ? [dish.assets.glb].filter(Boolean) as string[]
+      ? [modelUrl].filter((value): value is string => Boolean(value))
       : neighbors
-          .map((entry) => entry.assets.glb)
+          .map((entry) => getDishModelCandidates(entry)[0]?.url)
           .filter((value): value is string => Boolean(value));
 
   return {
-    previewGlb: dish.assets.glb ?? null,
-    quickLookUsdz: dish.assets.usdz ?? null,
-    quickLookReady: dish.assets.usdzReady,
+    previewGlb: modelUrl ?? null,
+    quickLookUsdz: usdzUrl ?? null,
+    quickLookReady: Boolean(usdzUrl && dish.assets.usdzReady),
     preloadGlbs
   };
 }
@@ -261,21 +312,56 @@ export function warmDishForLaunch(
   const constrained = shouldConstrainPreload(capabilities);
   const priority = options?.priority ?? "active";
   const queuePriority = priority === "active" ? "high" : "low";
+  const firstModelUrl = getDishModelCandidates(dish)[0]?.url;
+  const firstUsdzUrl = getDishUsdzCandidates(dish)[0]?.url;
 
-  if (dish.assets.glb) {
+  if (firstModelUrl) {
     if (constrained && priority === "adjacent") {
-      gltfAssetCache.preloadBinary(dish.assets.glb, { priority: "low" });
+      gltfAssetCache.preloadBinary(firstModelUrl, { priority: "low" });
     } else {
-      gltfAssetCache.preload(dish.assets.glb, { priority: queuePriority });
+      gltfAssetCache.preload(firstModelUrl, { priority: queuePriority });
     }
   }
 
   if (
     capabilities.supportsQuickLook &&
-    dish.assets.usdz &&
+    firstUsdzUrl &&
+    dish.assets.usdzReady &&
     (!constrained || priority === "active" || profile.maxResolvedEntries >= 8)
   ) {
-    gltfAssetCache.preloadBinary(dish.assets.usdz, { priority: queuePriority });
+    gltfAssetCache.preloadBinary(firstUsdzUrl, { priority: queuePriority });
+  }
+}
+
+export async function warmDishUsdzVariantsInOrder(
+  dish: MenuDish,
+  onVariantReady: (url: string) => void,
+  signal?: AbortSignal
+) {
+  let highQualityReady = false;
+
+  for (const candidate of getDishUsdzCandidates(dish)) {
+    if (signal?.aborted) {
+      return;
+    }
+
+    if (candidate.quality === "original" && highQualityReady) {
+      continue;
+    }
+
+    const available = await gltfAssetCache.preloadBinaryAndWait(candidate.url);
+    if (signal?.aborted) {
+      return;
+    }
+
+    if (!available) {
+      continue;
+    }
+
+    if (candidate.quality === "high") {
+      highQualityReady = true;
+    }
+    onVariantReady(candidate.url);
   }
 }
 
@@ -296,7 +382,9 @@ export function warmMenuAssetsInBackground(
   }
 
   const orderedDishes = orderDishesFromIndex(dishes, currentIndex);
-  const glbUrls = uniqueAssetUrls(orderedDishes.map((dish) => dish.assets.glb)).slice(
+  const glbUrls = uniqueAssetUrls(
+    orderedDishes.map((dish) => getDishModelCandidates(dish)[0]?.url)
+  ).slice(
     0,
     profile.backgroundGlbBudget
   );
@@ -323,7 +411,9 @@ export function warmMenuAssetsInBackground(
     return;
   }
 
-  const usdzUrls = uniqueAssetUrls(orderedDishes.map((dish) => dish.assets.usdz)).slice(
+  const usdzUrls = uniqueAssetUrls(
+    orderedDishes.map((dish) => getDishUsdzCandidates(dish)[0]?.url)
+  ).slice(
     0,
     profile.backgroundUsdzBudget
   );

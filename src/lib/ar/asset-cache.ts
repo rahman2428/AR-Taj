@@ -267,7 +267,21 @@ class GltfAssetCache {
     this.drainBinaryPreloadQueue();
   }
 
-  private startBinaryWarm(url: string) {
+  async preloadBinaryAndWait(url: string) {
+    if (typeof window === "undefined") {
+      return false;
+    }
+
+    if (this.binaryResolved.has(url)) {
+      return true;
+    }
+
+    const request = this.binaryPending.get(url) ?? this.startBinaryWarm(url);
+    await request;
+    return this.binaryResolved.has(url);
+  }
+
+  private startBinaryWarm(url: string): Promise<void> {
     const request = fetch(url, {
       cache: "force-cache",
       credentials: "same-origin"
@@ -286,6 +300,7 @@ class GltfAssetCache {
       });
 
     this.binaryPending.set(url, request);
+    return request;
   }
 
   private drainBinaryPreloadQueue() {

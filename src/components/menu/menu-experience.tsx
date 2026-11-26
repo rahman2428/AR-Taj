@@ -8,6 +8,7 @@ import {
   resolveDishAssets,
   selectPreloadDishes,
   warmDishForLaunch,
+  warmDishUsdzVariantsInOrder,
   warmMenuAssetsInBackground
 } from "@/lib/ar/assets";
 import { resolveRenderEngine } from "@/lib/ar/engines/resolve-engine";
@@ -81,6 +82,7 @@ export function MenuExperience({ menu }: MenuExperienceProps) {
   const [trackerOrderId, setTrackerOrderId] = useState<string | undefined>();
   const [trackerCustomerToken, setTrackerCustomerToken] = useState<string | undefined>();
   const [launchState, setLaunchState] = useState<"idle" | "launching">("idle");
+  const [loadedUsdzByDish, setLoadedUsdzByDish] = useState<Record<string, string>>({});
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [cartPortion, setCartPortion] = useState<PlateSize>("full");
   const [cartToast, setCartToast] = useState<{ message: string; timestamp: number } | null>(null);
@@ -205,7 +207,11 @@ export function MenuExperience({ menu }: MenuExperienceProps) {
     menu.categories.length
   ).padStart(2, "0")}`;
   const preloadDishes = selectPreloadDishes(filteredDishes, currentIndex, capabilities);
-  const assetSelection = resolveDishAssets(currentDish, filteredDishes, currentIndex, capabilities);
+  const resolvedAssets = resolveDishAssets(currentDish, filteredDishes, currentIndex, capabilities);
+  const assetSelection = {
+    ...resolvedAssets,
+    quickLookUsdz: loadedUsdzByDish[currentDish.id] ?? resolvedAssets.quickLookUsdz
+  };
   const canProbeQuickLookAsset = isSameOriginAssetUrl(assetSelection.quickLookUsdz);
   const quickLookAvailability = useQuickLookAvailability(
     assetSelection.quickLookUsdz,
@@ -215,6 +221,7 @@ export function MenuExperience({ menu }: MenuExperienceProps) {
   );
   const canTryQuickLook =
     capabilities.supportsQuickLook &&
+    assetSelection.quickLookReady &&
     Boolean(assetSelection.quickLookUsdz) &&
     (!canProbeQuickLookAsset ||
       !quickLookAvailability.checked ||
@@ -322,6 +329,25 @@ export function MenuExperience({ menu }: MenuExperienceProps) {
 
     warmMenuAssetsInBackground(menu.dishes, capabilities, currentIndex);
   }, [capabilities, menu.dishes, currentIndex]);
+
+  useEffect(() => {
+    if (!capabilities.supportsQuickLook || !currentDish.assets.usdzReady) {
+      return;
+    }
+
+    const abortController = new AbortController();
+    void warmDishUsdzVariantsInOrder(
+      currentDish,
+      (url) => {
+        setLoadedUsdzByDish((current) => ({ ...current, [currentDish.id]: url }));
+      },
+      abortController.signal
+    );
+
+    return () => {
+      abortController.abort();
+    };
+  }, [capabilities.supportsQuickLook, currentDish]);
 
   useEffect(() => {
     if (!hasSearchResults) {
