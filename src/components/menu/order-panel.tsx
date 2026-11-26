@@ -214,7 +214,7 @@ export function OrderPanel({
         key: data.keyId,
         amount: data.amount,
         currency: data.currency || "INR",
-        name: "Zoom AR Restaurant",
+        name: "Taj AR Restaurant",
         description: `Table ${formattedLocation} (${cartItems.length} Food Items)`,
         order_id: data.gatewayOrderId,
         method: {

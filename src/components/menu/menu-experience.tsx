@@ -92,7 +92,7 @@ export function MenuExperience({ menu }: MenuExperienceProps) {
   useEffect(() => {
     if (typeof window !== "undefined") {
       try {
-        const raw = localStorage.getItem("zoom_ar_customer_cart_items");
+        const raw = localStorage.getItem("Taj_ar_customer_cart_items");
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed)) setCartItems(parsed);
@@ -107,7 +107,7 @@ export function MenuExperience({ menu }: MenuExperienceProps) {
     setCartItems(newCart);
     if (typeof window !== "undefined") {
       try {
-        localStorage.setItem("zoom_ar_customer_cart_items", JSON.stringify(newCart));
+        localStorage.setItem("Taj_ar_customer_cart_items", JSON.stringify(newCart));
       } catch {
         // ignore
       }

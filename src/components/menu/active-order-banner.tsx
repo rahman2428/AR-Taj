@@ -123,7 +123,7 @@ export function ActiveOrderBanner({ onOpenTracker, isModalOpen }: ActiveOrderBan
         }
 
         // Fallback to local history if server cold-started
-        const rawHistory = localStorage.getItem("zoom_ar_customer_orders_history");
+        const rawHistory = localStorage.getItem("Taj_ar_customer_orders_history");
         if (rawHistory && isMounted) {
           const history = JSON.parse(rawHistory) as RestaurantOrder[];
           const matched = history.find((o) => o.orderId.toLowerCase() === orderId.toLowerCase());
