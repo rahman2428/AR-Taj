@@ -11,3 +11,6 @@ coverage
 .open-next
 .wrangler
 .dev.vars
+
+.env.local
+
