@@ -1,5 +1,26 @@
 import type { RestaurantMenu } from "./types";
 
+function createDishAssets(slug: string) {
+  const glbBase = `/models/${slug}`;
+  const usdzBase = `/models/usdz/${slug}`;
+
+  return {
+    glb: `${glbBase}/high/high.glb`,
+    glbVariants: {
+      low: `${glbBase}/low/low.glb`,
+      mid: `${glbBase}/mid/mid.glb`,
+      high: `${glbBase}/high/high.glb`
+    },
+    usdz: `${usdzBase}/high/high.usdz`,
+    usdzVariants: {
+      low: `${usdzBase}/low/low.usdz`,
+      mid: `${usdzBase}/mid/mid.usdz`,
+      high: `${usdzBase}/high/high.usdz`
+    },
+    usdzReady: true
+  };
+}
+
 export const restaurantMenu: RestaurantMenu = {
   brand: "Taj Food Plaza",
   headline: "A cinematic AR tasting room for your table.",
@@ -49,11 +70,7 @@ export const restaurantMenu: RestaurantMenu = {
       priceInr: 1,
       calories: 280,
       ingredients: ["Baby lettuce", "Orange segments", "Feta crumble", "Mint oil"],
-      assets: {
-        glb: "https://zoom-ar-model.vercel.app/models/garden-citrus-salad/garden-citrus-salad.glb",
-        usdz: "https://zoom-ar-model.vercel.app/models/usdz/garden-citrus-salad/garden-citrus-salad.usdz",
-        usdzReady: false
-      },
+      assets: createDishAssets("garden-citrus-salad"),
       visual: {
         targetSize: 1.05,
         arScale: 0.22,
@@ -74,11 +91,7 @@ export const restaurantMenu: RestaurantMenu = {
       priceInr: 2,
       calories: 690,
       ingredients: ["Slow dough", "Buffalo mozzarella", "Roasted tomato", "Basil ash"],
-      assets: {
-        glb: "https://zoom-ar-model.vercel.app/models/stone-oven-pizza/stone-oven-pizza.glb",
-        usdz: "https://zoom-ar-model.vercel.app/models/usdz/stone-oven-pizza/stone-oven-pizza.usdz",
-        usdzReady: false
-      },
+      assets: createDishAssets("stone-oven-pizza"),
       visual: {
         targetSize: 1.2,
         arScale: 0.26,
@@ -104,11 +117,7 @@ export const restaurantMenu: RestaurantMenu = {
       priceInr: 5,
       calories: 690,
       ingredients: ["Slow dough", "Buffalo mozzarella", "Roasted tomato", "Basil ash"],
-      assets: {
-        glb: "https://zoom-ar-model.vercel.app/models/stone-oven-pizza/stone-oven-pizza1.glb",
-        usdz: "https://zoom-ar-model.vercel.app/models/usdz/stone-oven-pizza/stone-oven-pizza1.usdz",
-        usdzReady: false
-      },
+      assets: createDishAssets("stone-oven-pizza1"),
       visual: {
         targetSize: 1.2,
         arScale: 0.26,
@@ -138,11 +147,7 @@ export const restaurantMenu: RestaurantMenu = {
       priceInr: 890,
       calories: 870,
       ingredients: ["Roasted chicken", "Charred vegetables", "Butter jus", "Rosemary"],
-      assets: {
-        glb: "https://zoom-ar-model.vercel.app/models/roasted-chicken-platter/roasted-chicken-platter.glb",
-        usdz: "https://zoom-ar-model.vercel.app/models/usdz/roasted-chicken-platter/roasted-chicken-platter.usdz",
-        usdzReady: false
-      },
+      assets: createDishAssets("roasted-chicken-platter"),
       visual: {
         targetSize: 1.18,
         arScale: 0.24,
@@ -163,11 +168,7 @@ export const restaurantMenu: RestaurantMenu = {
       priceInr: 820,
       calories: 640,
       ingredients: ["Chicken breast", "Herb glaze", "Pepper jus", "Microgreens"],
-      assets: {
-        glb: "https://zoom-ar-model.vercel.app/models/oven-grilled-chicken/oven-grilled-chicken.glb",
-        usdz: "https://zoom-ar-model.vercel.app/models/usdz/oven-grilled-chicken/oven-grilled-chicken.usdz",
-        usdzReady: false
-      },
+      assets: createDishAssets("oven-grilled-chicken"),
       visual: {
         targetSize: 1.05,
         arScale: 0.23,
@@ -188,11 +189,7 @@ export const restaurantMenu: RestaurantMenu = {
       priceInr: 710,
       calories: 780,
       ingredients: ["Potato bun", "Aged cheddar", "Beef patty", "Pickled onion"],
-      assets: {
-        glb: "https://zoom-ar-model.vercel.app/models/smokehouse-burger/smokehouse-burger.glb",
-        usdz: "https://zoom-ar-model.vercel.app/models/usdz/smokehouse-burger/smokehouse-burger.usdz",
-        usdzReady: false
-      },
+      assets: createDishAssets("smokehouse-burger"),
       visual: {
         targetSize: 0.98,
         arScale: 0.21,
@@ -213,11 +210,7 @@ export const restaurantMenu: RestaurantMenu = {
       priceInr: 760,
       calories: 910,
       ingredients: ["Sesame bun", "Crisp fries", "Signature sauce", "House slaw"],
-      assets: {
-        glb: "https://zoom-ar-model.vercel.app/models/crispy-burger-fries/crispy-burger-fries.glb",
-        usdz: "https://zoom-ar-model.vercel.app/models/usdz/crispy-burger-fries/crispy-burger-fries.usdz",
-        usdzReady: false
-      },
+      assets: createDishAssets("crispy-burger-fries"),
       visual: {
         targetSize: 1.14,
         arScale: 0.24,
@@ -238,11 +231,7 @@ export const restaurantMenu: RestaurantMenu = {
       priceInr: 680,
       calories: 590,
       ingredients: ["Fresh spaghetti", "Parmesan cream", "Herb oil", "Pepper crumb"],
-      assets: {
-        glb: "https://zoom-ar-model.vercel.app/models/creamy-herb-spaghetti/creamy-herb-spaghetti.glb",
-        usdz: "https://zoom-ar-model.vercel.app/models/usdz/creamy-herb-spaghetti/creamy-herb-spaghetti.usdz",
-        usdzReady: false
-      },
+      assets: createDishAssets("creamy-herb-spaghetti"),
       visual: {
         targetSize: 1.04,
         arScale: 0.22,
@@ -263,11 +252,7 @@ export const restaurantMenu: RestaurantMenu = {
       priceInr: 520,
       calories: 430,
       ingredients: ["Dumplings", "Sesame oil", "Scallion", "Chili dip"],
-      assets: {
-        glb: "https://zoom-ar-model.vercel.app/models/momo-basket/momo-basket.glb",
-        usdz: "https://zoom-ar-model.vercel.app/models/usdz/momo-basket/momo-basket.usdz",
-        usdzReady: false
-      },
+      assets: createDishAssets("momo-basket"),
       visual: {
         targetSize: 1,
         arScale: 0.2,
@@ -288,11 +273,7 @@ export const restaurantMenu: RestaurantMenu = {
       priceInr: 430,
       calories: 410,
       ingredients: ["Caramel mousse", "Mascarpone", "Biscuit crumb", "Sea salt"],
-      assets: {
-        glb: "https://zoom-ar-model.vercel.app/models/caramel-dessert-cup/caramel_latte_compressed.glb",
-        usdz: "https://zoom-ar-model.vercel.app/models/usdz/caramel-dessert-cup/caramel_latte_compressed.usdz",
-        usdzReady: false
-      },
+      assets: createDishAssets("caramel-dessert-cup"),
       visual: {
         targetSize: 0.94,
         arScale: 0.18,
