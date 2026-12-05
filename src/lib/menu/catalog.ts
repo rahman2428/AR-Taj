@@ -1,7 +1,12 @@
 import type { RestaurantMenu } from "./types";
 
 function createDishAssets(slug: string) {
-  const modelBaseUrl = (process.env.NEXT_PUBLIC_MODEL_BASE_URL ?? "").replace(/\/+$/, "");
+  const defaultModelBaseUrl =
+    process.env.NODE_ENV === "production" ? "https://artajmodel.vercel.app" : "";
+  const modelBaseUrl = (process.env.NEXT_PUBLIC_MODEL_BASE_URL || defaultModelBaseUrl).replace(
+    /\/+$/,
+    ""
+  );
   const modelUrl = (path: string) => `${modelBaseUrl}${path}`;
   const glbBase = `/models/${slug}`;
   const usdzBase = `/models/usdz/${slug}`;

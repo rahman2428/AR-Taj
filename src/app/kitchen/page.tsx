@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { KitchenDashboard } from "@/components/kitchen/kitchen-dashboard";
 
 export const metadata: Metadata = {
@@ -7,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function KitchenPage() {
+  if (process.env.NODE_ENV === "production") {
+    redirect("https://ar-taj-kitchen.vercel.app");
+  }
+
   return <KitchenDashboard />;
 }

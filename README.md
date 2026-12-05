@@ -16,6 +16,28 @@ A cinematic restaurant menu built with Next.js and a capability-driven rendering
 - `npm run preview` to build and run the Cloudflare Worker locally
 - `npm run deploy` to deploy the Worker to Cloudflare
 
+## Vercel Project Connections
+
+The production menu, model host, and standalone kitchen app are deployed separately:
+
+- Menu: `https://ar-taj.vercel.app`
+- 3D models: `https://artajmodel.vercel.app`
+- Kitchen: `https://ar-taj-kitchen.vercel.app`
+
+In the menu project's Vercel environment, set `NEXT_PUBLIC_MODEL_BASE_URL` to
+`https://artajmodel.vercel.app`. The production build also uses this model host as its default.
+The model-only project root is `public/`; its `vercel.json` enables cross-origin GLB/USDZ reads
+and short-lived caching. Redeploy that project after adding the configuration.
+
+The kitchen app calls the menu's `/api/orders` endpoint. Set
+`NEXT_PUBLIC_MENU_API_URL=https://ar-taj.vercel.app/api/orders` in the kitchen project's Vercel
+environment and redeploy it. The menu API allows the production kitchen origin; `/kitchen` on the
+menu site redirects staff to the standalone kitchen app. The kitchen header links back to the menu.
+
+For orders to remain shared across Vercel serverless instances, configure
+`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` on the menu project. The local memory and
+filesystem fallback is not reliable as production storage.
+
 ## Cloudflare Deployment
 
 The app is deployed as a Cloudflare Worker through OpenNext. Model files are served from a

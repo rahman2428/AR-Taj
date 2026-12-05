@@ -7,8 +7,8 @@ const ONE_MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 const KITCHEN_STAFF_KEY = process.env.KITCHEN_STAFF_KEY || "9852";
 
 const ALLOWED_ORIGINS = [
-  "https://zoom-ar.vercel.app",
-  "https://zoom-ar-kitchen.vercel.app",
+  "https://ar-taj.vercel.app",
+  "https://ar-taj-kitchen.vercel.app",
   "http://localhost:3000",
   "http://localhost:3001"
 ];
@@ -18,16 +18,16 @@ function getCorsHeaders(request: Request) {
   const isAllowed =
     !origin ||
     ALLOWED_ORIGINS.includes(origin) ||
-    origin.endsWith(".vercel.app") ||
     process.env.NODE_ENV !== "production";
 
-  const allowOrigin = isAllowed && origin ? origin : "https://zoom-ar.vercel.app";
+  const allowOrigin = isAllowed && origin ? origin : "https://ar-taj.vercel.app";
 
   return {
     "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, x-kitchen-key",
-    "Access-Control-Allow-Credentials": "true"
+    "Access-Control-Allow-Credentials": "true",
+    Vary: "Origin"
   };
 }
 
