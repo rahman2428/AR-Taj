@@ -1,67 +1,28 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
-const maxAssetBytes = 25 * 1024 * 1024;
 const assetsRoot = path.join(process.cwd(), ".open-next", "assets");
-
-async function collectFiles(directory) {
-  const entries = await fs.readdir(directory, { withFileTypes: true });
-  const results = [];
-
-  for (const entry of entries) {
-    const fullPath = path.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...(await collectFiles(fullPath)));
-      continue;
-    }
-    if (entry.isFile()) {
-      results.push(fullPath);
-    }
-  }
-
-  return results;
-}
-
-function formatMiB(bytes) {
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
-}
+const modelAssetsRoot = path.join(assetsRoot, "models");
 
 async function run() {
-  try {
-    await fs.access(assetsRoot);
-  } catch {
-    console.log("[cf-prune] Skipped: .open-next/assets not found.");
-    return;
+  const modelBaseUrl = process.env.NEXT_PUBLIC_MODEL_BASE_URL;
+  if (!modelBaseUrl) {
+    throw new Error("NEXT_PUBLIC_MODEL_BASE_URL must be set before preparing Cloudflare assets.");
   }
 
-  const files = await collectFiles(assetsRoot);
-  const oversized = [];
-
-  for (const filePath of files) {
-    const stats = await fs.stat(filePath);
-    if (stats.size > maxAssetBytes) {
-      oversized.push({ filePath, size: stats.size });
-    }
+  const relativeModelPath = path.relative(assetsRoot, modelAssetsRoot);
+  if (relativeModelPath.startsWith("..") || path.isAbsolute(relativeModelPath)) {
+    throw new Error("Refusing to remove model assets outside the OpenNext static asset directory.");
   }
 
-  if (oversized.length === 0) {
-    console.log("[cf-prune] No oversized assets found.");
-    return;
-  }
-
-  for (const entry of oversized) {
-    await fs.unlink(entry.filePath);
-    console.log(
-      `[cf-prune] Removed ${path.relative(process.cwd(), entry.filePath)} (${formatMiB(entry.size)})`
-    );
-  }
-
+  await fs.access(assetsRoot);
+  await fs.rm(modelAssetsRoot, { recursive: true, force: true });
   console.log(
-    `[cf-prune] Removed ${oversized.length} oversized asset(s) over ${formatMiB(maxAssetBytes)}.`
+    `[cf-prune] Removed Worker-bundled models; models are served from ${modelBaseUrl}.`
   );
 }
 
 run().catch((error) => {
-  console.error("[cf-prune] Failed:", error);
+  console.error("[cf-assets] Failed:", error);
   process.exitCode = 1;
 });

@@ -8,10 +8,12 @@
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
+    "cf:check-model-config": "node scripts/check-cloudflare-model-config.mjs",
+    "cf:upload-models": "node scripts/upload-cloudflare-models.mjs",
     "cf:prune-assets": "node scripts/prune-cloudflare-assets.mjs",
-    "preview": "opennextjs-cloudflare build && npm run cf:prune-assets && opennextjs-cloudflare preview",
-    "deploy": "opennextjs-cloudflare build && npm run cf:prune-assets && opennextjs-cloudflare deploy",
-    "upload": "opennextjs-cloudflare build && npm run cf:prune-assets && opennextjs-cloudflare upload",
+    "preview": "npm run cf:check-model-config && opennextjs-cloudflare build && npm run cf:prune-assets && opennextjs-cloudflare preview",
+    "deploy": "npm run cf:check-model-config && opennextjs-cloudflare build && npm run cf:prune-assets && opennextjs-cloudflare deploy",
+    "upload": "npm run cf:check-model-config && opennextjs-cloudflare build && npm run cf:prune-assets && opennextjs-cloudflare upload",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
   },
   "dependencies": {

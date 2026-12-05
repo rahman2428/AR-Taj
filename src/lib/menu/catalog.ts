@@ -1,21 +1,23 @@
 import type { RestaurantMenu } from "./types";
 
 function createDishAssets(slug: string) {
+  const modelBaseUrl = (process.env.NEXT_PUBLIC_MODEL_BASE_URL ?? "").replace(/\/+$/, "");
+  const modelUrl = (path: string) => `${modelBaseUrl}${path}`;
   const glbBase = `/models/${slug}`;
   const usdzBase = `/models/usdz/${slug}`;
 
   return {
-    glb: `${glbBase}/high/high.glb`,
+    glb: modelUrl(`${glbBase}/high/high.glb`),
     glbVariants: {
-      low: `${glbBase}/low/low.glb`,
-      mid: `${glbBase}/mid/mid.glb`,
-      high: `${glbBase}/high/high.glb`
+      low: modelUrl(`${glbBase}/low/low.glb`),
+      mid: modelUrl(`${glbBase}/mid/mid.glb`),
+      high: modelUrl(`${glbBase}/high/high.glb`)
     },
-    usdz: `${usdzBase}/high/high.usdz`,
+    usdz: modelUrl(`${usdzBase}/high/high.usdz`),
     usdzVariants: {
-      low: `${usdzBase}/low/low.usdz`,
-      mid: `${usdzBase}/mid/mid.usdz`,
-      high: `${usdzBase}/high/high.usdz`
+      low: modelUrl(`${usdzBase}/low/low.usdz`),
+      mid: modelUrl(`${usdzBase}/mid/mid.usdz`),
+      high: modelUrl(`${usdzBase}/high/high.usdz`)
     },
     usdzReady: true
   };

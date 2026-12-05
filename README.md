@@ -12,6 +12,45 @@ A cinematic restaurant menu built with Next.js and a capability-driven rendering
 - `npm run build`
 - `npm run typecheck`
 - `npm run lint`
+- `npm run cf:upload-models` to upload GLB/USDZ assets to Cloudflare R2
+- `npm run preview` to build and run the Cloudflare Worker locally
+- `npm run deploy` to deploy the Worker to Cloudflare
+
+## Cloudflare Deployment
+
+The app is deployed as a Cloudflare Worker through OpenNext. Model files are served from a
+public Cloudflare R2 bucket: Workers static assets have a 25 MiB per-file limit, and some of
+the iPhone USDZ models exceed that limit. The Worker build removes its bundled copy of
+`public/models` only after the model URL and bucket configuration have been validated; the
+original files remain in `public/models` and are uploaded separately to R2.
+
+1. Authenticate Wrangler with `npx wrangler login`.
+2. Create an R2 bucket, for example `npx wrangler r2 bucket create taj-ar-models`.
+3. In the Cloudflare dashboard, enable public access for the bucket and connect a custom
+   domain such as `models.example.com`. Use the bucket's domain root, without a path.
+   Add a Cache Rule for that hostname so GLB/USDZ files are eligible for edge caching; the
+   uploaded objects already carry a one-year immutable `Cache-Control` header.
+4. Set the bucket name and HTTPS custom domain in the shell or your CI environment:
+
+   ```powershell
+   $env:MODEL_R2_BUCKET = "taj-ar-models"
+   $env:NEXT_PUBLIC_MODEL_BASE_URL = "https://models.example.com"
+   ```
+
+5. Upload the models once, and again whenever model files change:
+
+   ```powershell
+   npm run cf:upload-models
+   ```
+
+   This configures read-only CORS for the public model files and uploads them with immutable
+   cache headers. The CORS policy allows public GET/HEAD requests from browsers.
+6. Build a local Cloudflare preview with `npm run preview`, then deploy with `npm run deploy`.
+   Keep both environment variables set for every Cloudflare build so the browser bundle points
+   at the R2 custom domain.
+
+The catalog defaults to same-origin `/models/...` paths for local development. The public
+production model URL is set at build time by `NEXT_PUBLIC_MODEL_BASE_URL`.
 
 ## Folder Structure
 
