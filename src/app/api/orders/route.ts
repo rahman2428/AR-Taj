@@ -3,6 +3,16 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { OrderStatus, PaymentMethod, RestaurantOrder } from "@/lib/menu/types";
+import {
+  createOrderWithPayment,
+  isMySqlConfigured,
+  listRecentOrders,
+  matchesRecordedPaymentAmount,
+  saveRehydratedOrders,
+  updateOrderStatus as updateMySqlOrderStatus
+} from "@/lib/db/mysql";
+
+export const runtime = "nodejs";
 
 // 1 Month Retention Horizon (30 Calendar Days in milliseconds)
 const ONE_MONTH_MS = 30 * 24 * 60 * 60 * 1000;
@@ -153,6 +163,13 @@ function pruneAndPersistOrders(orders: RestaurantOrder[]): RestaurantOrder[] {
 }
 
 async function getStoredOrders(): Promise<RestaurantOrder[]> {
+  if (isMySqlConfigured()) {
+    return listRecentOrders();
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("DATABASE_URL must be configured before production can read or write orders.");
+  }
+
   let currentMemory = globalForOrders.ordersStore || [];
   const diskOrders = loadOrdersFromDisk();
   
@@ -232,8 +249,6 @@ function filterOrdersByRange(orders: RestaurantOrder[], range?: string | null): 
 }
 
 const KITCHEN_STAFF_KEY = process.env.KITCHEN_STAFF_KEY || "9852";
-const PAYMENT_SECRET_KEY = process.env.PAYMENT_SECRET_KEY || "CINEMATIC_AR_REST_PAY_SECRET_9981273";
-
 // Allowed production origins
 const ALLOWED_ORIGINS = [
   "https://ar-taj.vercel.app",
@@ -260,16 +275,9 @@ function getCorsHeaders(request: Request) {
   };
 }
 
-// HMAC-SHA256 Payment Signature Generator & Verifier (Supports Razorpay & Standard HMAC)
-function createPaymentSignature(transactionId: string, totalInr: number, timestamp: number): string {
-  const payload = `${transactionId}:${totalInr}:${timestamp}`;
-  return crypto.createHmac("sha256", PAYMENT_SECRET_KEY).update(payload).digest("hex");
-}
-
 function verifyPaymentSignature(
   transactionId?: string,
   totalInr?: number,
-  timestamp?: number,
   providedSignature?: string,
   gatewayOrderId?: string
 ): boolean {
@@ -277,41 +285,22 @@ function verifyPaymentSignature(
     return false;
   }
 
-  // 1. Verify Razorpay Gateway Signature if gatewayOrderId and RAZORPAY_KEY_SECRET exist
   const razorpaySecret = process.env.RAZORPAY_KEY_SECRET;
-  if (gatewayOrderId && razorpaySecret) {
-    try {
-      const payload = `${gatewayOrderId}|${transactionId}`;
-      const expectedRazorpaySig = crypto
-        .createHmac("sha256", razorpaySecret)
-        .update(payload)
-        .digest("hex");
-      if (
-        crypto.timingSafeEqual(
-          Buffer.from(expectedRazorpaySig, "utf8"),
-          Buffer.from(providedSignature, "utf8")
-        )
-      ) {
-        return true;
-      }
-    } catch {
-      // Fallback to standard HMAC verification below
-    }
+  if (!gatewayOrderId || !razorpaySecret) {
+    return false;
   }
 
-  // 2. Standard HMAC-SHA256 Signature Verification
-  if (!timestamp || Math.abs(Date.now() - timestamp) > 30 * 60 * 1000) {
+  const payload = `${gatewayOrderId}|${transactionId}`;
+  const expectedRazorpaySig = crypto
+    .createHmac("sha256", razorpaySecret)
+    .update(payload)
+    .digest("hex");
+  const expectedBuffer = Buffer.from(expectedRazorpaySig, "utf8");
+  const providedBuffer = Buffer.from(providedSignature, "utf8");
+  if (expectedBuffer.length !== providedBuffer.length) {
     return false;
   }
-  const expectedSignature = createPaymentSignature(transactionId, totalInr, timestamp);
-  try {
-    return crypto.timingSafeEqual(
-      Buffer.from(expectedSignature, "utf8"),
-      Buffer.from(providedSignature, "utf8")
-    );
-  } catch {
-    return false;
-  }
+  return crypto.timingSafeEqual(expectedBuffer, providedBuffer);
 }
 
 // Rate Limiter for Staff Authentication against Brute Force
@@ -398,7 +387,6 @@ interface IncomingOrderPayload {
   payeeUpi?: string;
   transactionId?: string;
   gatewayOrderId?: string;
-  paymentTimestamp?: number;
   paymentSignature?: string;
 }
 
@@ -408,6 +396,13 @@ export async function OPTIONS(request: Request) {
 
 export async function GET(request: Request) {
   const corsHeaders = getCorsHeaders(request);
+  if (!isMySqlConfigured() && process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "Order storage is not configured. Please contact the restaurant." },
+      { status: 503, headers: corsHeaders }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const orderId = searchParams.get("orderId");
   const token = searchParams.get("token");
@@ -526,17 +521,36 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const corsHeaders = getCorsHeaders(request);
+  if (!isMySqlConfigured() && process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "Order storage is not configured. Please contact the restaurant." },
+      { status: 503, headers: corsHeaders }
+    );
+  }
+
   const body = (await request.json().catch(() => null)) as
     | (IncomingOrderPayload & { action?: string; rehydrateOrders?: RestaurantOrder[] })
     | null;
 
   // Support Client-Side Auto-Rehydration Sync for Staff / Customer Sessions
   if (body?.action === "rehydrate" && Array.isArray(body.rehydrateOrders)) {
+    if (!isStaffAuthorized(request)) {
+      return NextResponse.json(
+        { error: "Kitchen staff authentication is required to restore saved orders." },
+        { status: 401, headers: corsHeaders }
+      );
+    }
+
     const current = await getStoredOrders();
     const validBackups = body.rehydrateOrders.filter(
       (o) => o && typeof o.orderId === "string" && Array.isArray(o.items) && typeof o.totalInr === "number"
     );
-    const updated = saveStoredOrders(mergeOrders(current, validBackups));
+    const updated = mergeOrders(current, validBackups);
+    if (isMySqlConfigured()) {
+      await saveRehydratedOrders(updated);
+    } else {
+      saveStoredOrders(updated);
+    }
     return NextResponse.json(
       { success: true, rehydratedCount: validBackups.length, totalOrders: updated.length },
       { status: 200, headers: corsHeaders }
@@ -571,6 +585,8 @@ export async function POST(request: Request) {
     !mobileNumber ||
     !hasValidItems ||
     typeof order?.totalInr !== "number" ||
+    !Number.isFinite(order.totalInr) ||
+    order.totalInr <= 0 ||
     order.paymentStatus !== "paid"
   ) {
     return NextResponse.json(
@@ -579,11 +595,10 @@ export async function POST(request: Request) {
     );
   }
 
-  // Cryptographic Payment Signature Verification (HMAC-SHA256 & Razorpay)
+  // Verify the Razorpay checkout signature before recording a paid order.
   const isPaymentVerified = verifyPaymentSignature(
     order.transactionId,
     order.totalInr,
-    order.paymentTimestamp,
     order.paymentSignature,
     order.gatewayOrderId
   );
@@ -591,6 +606,17 @@ export async function POST(request: Request) {
   if (!isPaymentVerified) {
     return NextResponse.json(
       { error: "Payment verification failed: Invalid or forged cryptographic payment signature." },
+      { status: 402, headers: corsHeaders }
+    );
+  }
+
+  if (
+    order.gatewayOrderId &&
+    isMySqlConfigured() &&
+    !(await matchesRecordedPaymentAmount(order.gatewayOrderId, order.totalInr))
+  ) {
+    return NextResponse.json(
+      { error: "The verified payment amount does not match this order." },
       { status: 402, headers: corsHeaders }
     );
   }
@@ -624,9 +650,13 @@ export async function POST(request: Request) {
     createdAt: new Date().toISOString()
   };
 
-  const currentOrders = await getStoredOrders();
-  const updatedOrders = [finalizedOrder, ...currentOrders];
-  saveStoredOrders(updatedOrders);
+  let savedOrder = finalizedOrder;
+  if (isMySqlConfigured()) {
+    savedOrder = await createOrderWithPayment(finalizedOrder, order.gatewayOrderId);
+  } else {
+    const currentOrders = await getStoredOrders();
+    saveStoredOrders([finalizedOrder, ...currentOrders]);
+  }
 
   // Dispatch to optional webhook
   const kitchenWebhookUrl = process.env.KITCHEN_WEBHOOK_URL;
@@ -634,15 +664,15 @@ export async function POST(request: Request) {
     fetch(kitchenWebhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(finalizedOrder)
+      body: JSON.stringify(savedOrder)
     }).catch(() => null);
   }
 
   return NextResponse.json(
     {
-      orderId: finalizedOrder.orderId,
-      customerToken: finalizedOrder.customerToken,
-      order: finalizedOrder
+      orderId: savedOrder.orderId,
+      customerToken: savedOrder.customerToken,
+      order: savedOrder
     },
     { status: 201, headers: corsHeaders }
   );
@@ -650,6 +680,12 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const corsHeaders = getCorsHeaders(request);
+  if (!isMySqlConfigured() && process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "Order storage is not configured. Please contact the restaurant." },
+      { status: 503, headers: corsHeaders }
+    );
+  }
 
   // Enforce staff authentication for updating order statuses
   if (!isStaffAuthorized(request)) {
@@ -666,6 +702,17 @@ export async function PATCH(request: Request) {
     return NextResponse.json(
       { error: "Valid orderId and status are required." },
       { status: 400, headers: corsHeaders }
+    );
+  }
+
+  if (isMySqlConfigured()) {
+    const updatedOrder = await updateMySqlOrderStatus(body.orderId, body.status);
+    if (!updatedOrder) {
+      return NextResponse.json({ error: "Order not found." }, { status: 404, headers: corsHeaders });
+    }
+    return NextResponse.json(
+      { success: true, order: updatedOrder },
+      { status: 200, headers: corsHeaders }
     );
   }
 

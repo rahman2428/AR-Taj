@@ -19,6 +19,7 @@
   "dependencies": {
     "@opennextjs/cloudflare": "^1.18.0",
     "framer-motion": "^12.6.2",
+    "mysql2": "^3.26.1",
     "next": "^15.0.0",
     "razorpay": "^2.9.8",
     "react": "^19.0.0",

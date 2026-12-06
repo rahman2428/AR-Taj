@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { formatPrice } from "@/lib/ar/assets";
-import type { CartItem, OrderItem, PaymentMethod, RestaurantOrder } from "@/lib/menu/types";
+import type { CartItem, OrderItem, RestaurantOrder } from "@/lib/menu/types";
 import { playOrderPlacedSound } from "@/lib/sounds";
 
 interface OrderPanelProps {
@@ -28,7 +28,6 @@ export function OrderPanel({
   const [chairCode, setChairCode] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [mobileNumber, setMobileNumber] = useState("");
-  const [paymentMethod] = useState<PaymentMethod>("razorpay");
   const [paymentState, setPaymentState] = useState<"details" | "payment" | "sending" | "success" | "error">("details");
   const [errorMessage, setErrorMessage] = useState("");
   const [confirmedOrderId, setConfirmedOrderId] = useState("");
@@ -66,108 +65,6 @@ export function OrderPanel({
     return true;
   }
 
-  async function generatePaymentSignatureClient(
-    transactionId: string,
-    amountInr: number,
-    timestamp: number
-  ): Promise<string> {
-    const secretKey = "CINEMATIC_AR_REST_PAY_SECRET_9981273";
-    const encoder = new TextEncoder();
-    const keyData = encoder.encode(secretKey);
-    const messageData = encoder.encode(`${transactionId}:${amountInr}:${timestamp}`);
-
-    const cryptoKey = await window.crypto.subtle.importKey(
-      "raw",
-      keyData,
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"]
-    );
-
-    const signatureBuffer = await window.crypto.subtle.sign("HMAC", cryptoKey, messageData);
-    return Array.from(new Uint8Array(signatureBuffer))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-  }
-
-  async function finalizePaidOrder() {
-    setPaymentState("sending");
-    setErrorMessage("");
-
-    const orderItems: OrderItem[] = cartItems.map((item) => ({
-      dishId: item.dishId,
-      dishName: item.dishName,
-      plateSize: item.plateSize,
-      quantity: item.quantity,
-      unitPriceInr: item.unitPriceInr
-    }));
-
-    try {
-      const transactionId = `TXN-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
-      const paymentTimestamp = Date.now();
-      const paymentSignature = await generatePaymentSignatureClient(transactionId, totalInr, paymentTimestamp);
-
-      const response = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tableNumber: cleanTable,
-          chairCode: cleanChair || undefined,
-          location: formattedLocation,
-          customerName: customerName.trim(),
-          mobileNumber: mobileNumber.trim(),
-          items: orderItems,
-          totalInr,
-          paymentStatus: "paid",
-          paymentMethod,
-          transactionId,
-          paymentTimestamp,
-          paymentSignature
-        })
-      });
-
-      const payload = (await response.json().catch(() => null)) as {
-        orderId?: string;
-        customerToken?: string;
-        order?: RestaurantOrder;
-        error?: string;
-      } | null;
-
-      if (!response.ok) {
-        throw new Error(payload?.error ?? "The kitchen could not receive this order.");
-      }
-
-      const generatedId = payload?.orderId ?? "";
-      const generatedToken = payload?.customerToken ?? "";
-      setConfirmedOrderId(generatedId);
-      setConfirmedToken(generatedToken);
-
-      if (generatedId && typeof window !== "undefined") {
-        localStorage.setItem("last_order_id", generatedId);
-        if (generatedToken) {
-          localStorage.setItem("last_customer_token", generatedToken);
-        }
-        if (payload?.order) {
-          try {
-            const rawHistory = localStorage.getItem("zoom_ar_customer_orders_history");
-            const history = rawHistory ? JSON.parse(rawHistory) : [];
-            const updatedHistory = Array.isArray(history) ? [payload.order, ...history] : [payload.order];
-            localStorage.setItem("zoom_ar_customer_orders_history", JSON.stringify(updatedHistory));
-          } catch {
-            // ignore
-          }
-        }
-      }
-
-      onClearCart();
-      playOrderPlacedSound();
-      setPaymentState("success");
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "The order could not be sent.");
-      setPaymentState("error");
-    }
-  }
-
   async function handleRazorpayCheckout() {
     setPaymentState("sending");
     setErrorMessage("");
@@ -202,11 +99,10 @@ export function OrderPanel({
         throw new Error(data?.error || "Failed to create payment order.");
       }
 
-      // If Razorpay keys are not configured yet in Vercel env, inform user clearly
       if (!data.isConfigured || !data.keyId || !data.gatewayOrderId) {
-        setErrorMessage("Razorpay Keys Ready: Add RAZORPAY_KEY_ID & RAZORPAY_KEY_SECRET to your environment. Falling back to standard check...");
-        setPaymentState("payment");
-        return;
+        throw new Error(
+          data.error ?? data.message ?? "Razorpay is not configured. Please contact the restaurant."
+        );
       }
 
       // 2. Open Official Razorpay Checkout Modal
@@ -249,8 +145,7 @@ export function OrderPanel({
                 paymentMethod: "razorpay",
                 transactionId: response.razorpay_payment_id,
                 gatewayOrderId: response.razorpay_order_id,
-                paymentSignature: response.razorpay_signature,
-                paymentTimestamp: Date.now()
+                paymentSignature: response.razorpay_signature
               })
             });
 

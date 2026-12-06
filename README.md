@@ -34,9 +34,39 @@ The kitchen app calls the menu's `/api/orders` endpoint. Set
 environment and redeploy it. The menu API allows the production kitchen origin; `/kitchen` on the
 menu site redirects staff to the standalone kitchen app. The kitchen header links back to the menu.
 
-For orders to remain shared across Vercel serverless instances, configure
-`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` on the menu project. The local memory and
-filesystem fallback is not reliable as production storage.
+### MySQL Order and Payment Storage
+
+The Vercel menu project uses MySQL as the production source of truth. Orders are inserted
+transactionally with a verified checkout payment record; Razorpay webhooks are also recorded in
+`payment_history` and linked to orders when available. Order status changes update the stored
+order. Order APIs keep their existing 30-day kitchen view, while database records and payment
+history remain available for longer-term retention.
+
+1. Create a MySQL database with a provider that accepts connections from Vercel serverless
+   functions. Run [`database/schema.sql`](./database/schema.sql) once against that database.
+2. Add these environment variables to the menu project's Vercel settings for Production,
+   Preview, and Development as appropriate:
+
+   | Variable | Purpose |
+   |---|---|
+   | `DATABASE_URL` | Private MySQL connection URL, for example `mysql://USER:PASSWORD@HOST:3306/DATABASE` |
+   | `MYSQL_SSL_CA` | Optional trusted CA certificate when required by your provider; production TLS is enabled by default |
+   | `RAZORPAY_KEY_ID` | Public Razorpay checkout key ID |
+   | `RAZORPAY_KEY_SECRET` | Server-only secret used to validate checkout signatures |
+   | `RAZORPAY_WEBHOOK_SECRET` | Server-only secret configured for Razorpay webhooks |
+
+   URL-encode special characters in the database username and password. Never use a
+   `NEXT_PUBLIC_` prefix for database or payment secrets.
+3. Configure the Razorpay webhook URL as
+   `https://ar-taj.vercel.app/api/webhooks/razorpay` and subscribe to payment events such as
+   `payment.authorized`, `payment.failed`, `payment.captured`, and `order.paid`.
+4. Redeploy the menu project after setting the variables. The API will return a service error
+   rather than accept paid orders if production MySQL storage is not configured.
+
+The checkout now requires a valid Razorpay signature and confirms the amount against the
+server-recorded Razorpay order before saving. The former browser-side signing fallback has been
+removed because a secret embedded in client code cannot verify a payment. Use the Node.js runtime
+on Vercel for these MySQL-backed routes; the MySQL TCP driver is not for Cloudflare Workers.
 
 ## Cloudflare Deployment
 

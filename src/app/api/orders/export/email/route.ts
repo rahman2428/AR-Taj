@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import type { RestaurantOrder } from "@/lib/menu/types";
+import { isMySqlConfigured, listRecentOrders } from "@/lib/db/mysql";
+
+export const runtime = "nodejs";
 
 const ONE_MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 const KITCHEN_STAFF_KEY = process.env.KITCHEN_STAFF_KEY || "9852";
@@ -31,7 +34,14 @@ function getCorsHeaders(request: Request) {
   };
 }
 
-function loadOrdersFromStore(): RestaurantOrder[] {
+async function loadOrdersFromStore(): Promise<RestaurantOrder[]> {
+  if (isMySqlConfigured()) {
+    return listRecentOrders();
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("DATABASE_URL must be configured before production can export order history.");
+  }
+
   const globalForOrders = globalThis as unknown as { ordersStore?: RestaurantOrder[] };
   let orders = globalForOrders.ordersStore ?? [];
 
@@ -113,6 +123,13 @@ export async function OPTIONS(request: Request) {
 
 export async function POST(request: Request) {
   const corsHeaders = getCorsHeaders(request);
+  if (!isMySqlConfigured() && process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "Order storage is not configured. Please contact the administrator." },
+      { status: 503, headers: corsHeaders }
+    );
+  }
+
   const headerKey = request.headers.get("x-kitchen-key");
 
   const body = (await request.json().catch(() => null)) as {
@@ -138,7 +155,7 @@ export async function POST(request: Request) {
   }
 
   const range = body?.dateRange || "30d";
-  const allOrders = loadOrdersFromStore();
+  const allOrders = await loadOrdersFromStore();
   const targetOrders = filterByRange(allOrders, range);
   const csvContent = buildCSV(targetOrders);
 
