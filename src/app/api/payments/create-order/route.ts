@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import Razorpay from "razorpay";
-import { isMySqlConfigured, recordPaymentHistoryEvent } from "@/lib/db/mysql";
+import {
+  initializeMySql,
+  isMySqlConfigured,
+  recordPaymentHistoryEvent
+} from "@/lib/db/mysql";
 
 export const runtime = "nodejs";
 
@@ -11,6 +15,21 @@ export async function POST(request: Request) {
         { error: "DATABASE_URL must be configured before accepting payments." },
         { status: 503 }
       );
+    }
+
+    if (isMySqlConfigured()) {
+      try {
+        await initializeMySql();
+      } catch (error) {
+        console.error("[payment-order] Failed to initialize MySQL schema:", error);
+        return NextResponse.json(
+          {
+            error:
+              "Could not prepare payment storage. Check that DATABASE_URL points to your application database (not a system schema) and that its user can create tables."
+          },
+          { status: 503 }
+        );
+      }
     }
 
     const keyId = process.env.RAZORPAY_KEY_ID;

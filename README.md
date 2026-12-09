@@ -42,26 +42,30 @@ transactionally with a verified checkout payment record; Razorpay webhooks are a
 order. Order APIs keep their existing 30-day kitchen view, while database records and payment
 history remain available for longer-term retention.
 
-1. Create a MySQL database with a provider that accepts connections from Vercel serverless
-   functions. Run [`database/schema.sql`](./database/schema.sql) once against that database.
+1. Create a dedicated MySQL application database with a provider that accepts connections from
+   Vercel serverless functions. Do not point the app at a built-in schema such as `sys`.
 2. Add these environment variables to the menu project's Vercel settings for Production,
    Preview, and Development as appropriate:
 
    | Variable | Purpose |
    |---|---|
-   | `DATABASE_URL` | Private MySQL connection URL, for example `mysql://USER:PASSWORD@HOST:3306/DATABASE` |
+   | `DATABASE_URL` | Private MySQL connection URL, for example `mysql://USER:PASSWORD@HOST:3306/DATABASE`; the database name at the end must be your application database |
    | `MYSQL_SSL_CA` | Optional trusted CA certificate when required by your provider; production TLS is enabled by default |
    | `RAZORPAY_KEY_ID` | Public Razorpay checkout key ID |
    | `RAZORPAY_KEY_SECRET` | Server-only secret used to validate checkout signatures |
    | `RAZORPAY_WEBHOOK_SECRET` | Server-only secret configured for Razorpay webhooks |
 
    URL-encode special characters in the database username and password. Never use a
-   `NEXT_PUBLIC_` prefix for database or payment secrets.
+   `NEXT_PUBLIC_` prefix for database or payment secrets. The database user must have
+   permission to create tables; the app automatically creates `restaurant_orders` and
+   `payment_history` on first database access. Alternatively, a database administrator can
+   provision them using [`database/schema.sql`](./database/schema.sql).
 3. Configure the Razorpay webhook URL as
    `https://ar-taj.vercel.app/api/webhooks/razorpay` and subscribe to payment events such as
    `payment.authorized`, `payment.failed`, `payment.captured`, and `order.paid`.
-4. Redeploy the menu project after setting the variables. The API will return a service error
-   rather than accept paid orders if production MySQL storage is not configured.
+4. Redeploy the menu project after setting the variables. If `DATABASE_URL` selects a MySQL
+   system schema or the database user cannot create tables, checkout returns a configuration
+   error instead of accepting payment without durable order storage.
 
 The checkout now requires a valid Razorpay signature and confirms the amount against the
 server-recorded Razorpay order before saving. The former browser-side signing fallback has been

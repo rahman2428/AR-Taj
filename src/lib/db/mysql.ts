@@ -32,6 +32,7 @@ export interface PaymentHistoryEvent {
 
 declare global {
   var tajMysqlPool: Pool | undefined;
+  var tajMysqlSchemaSetup: Promise<void> | undefined;
 }
 
 export function isMySqlConfigured() {
@@ -53,12 +54,22 @@ function getPool() {
     throw new Error("DATABASE_URL must use the mysql:// protocol.");
   }
 
+  const database = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
+  if (!database) {
+    throw new Error("DATABASE_URL must include the name of an application database.");
+  }
+  if (["information_schema", "mysql", "performance_schema", "sys"].includes(database.toLowerCase())) {
+    throw new Error(
+      `DATABASE_URL points to the MySQL system schema "${database}". Create a separate application database and point DATABASE_URL to it.`
+    );
+  }
+
   const poolOptions: PoolOptions = {
     host: url.hostname,
     port: Number(url.port || 3306),
     user: decodeURIComponent(url.username),
     password: decodeURIComponent(url.password),
-    database: decodeURIComponent(url.pathname.replace(/^\/+/, "")),
+    database,
     timezone: "Z",
     waitForConnections: true,
     connectionLimit: 3,
@@ -76,6 +87,68 @@ function getPool() {
 
   globalThis.tajMysqlPool = createPool(poolOptions);
   return globalThis.tajMysqlPool;
+}
+
+async function getReadyPool() {
+  const pool = getPool();
+  if (!globalThis.tajMysqlSchemaSetup) {
+    globalThis.tajMysqlSchemaSetup = (async () => {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS restaurant_orders (
+          order_id VARCHAR(64) NOT NULL,
+          transaction_id VARCHAR(128) NULL,
+          gateway_order_id VARCHAR(128) NULL,
+          gateway_payment_id VARCHAR(128) NULL,
+          customer_token VARCHAR(80) NULL,
+          total_inr DECIMAL(12, 2) NOT NULL,
+          order_json JSON NOT NULL,
+          created_at DATETIME(3) NOT NULL,
+          updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+            ON UPDATE CURRENT_TIMESTAMP(3),
+          PRIMARY KEY (order_id),
+          UNIQUE KEY uq_restaurant_orders_transaction_id (transaction_id),
+          KEY idx_restaurant_orders_created_at (created_at),
+          KEY idx_restaurant_orders_gateway_order_id (gateway_order_id),
+          KEY idx_restaurant_orders_gateway_payment_id (gateway_payment_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS payment_history (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+          event_key VARCHAR(191) NOT NULL,
+          order_id VARCHAR(64) NULL,
+          transaction_id VARCHAR(128) NULL,
+          gateway_order_id VARCHAR(128) NULL,
+          gateway_payment_id VARCHAR(128) NULL,
+          event_type VARCHAR(80) NOT NULL,
+          status VARCHAR(40) NULL,
+          amount_minor BIGINT UNSIGNED NULL,
+          currency CHAR(3) NULL,
+          payment_method VARCHAR(40) NULL,
+          signature_verified TINYINT(1) NOT NULL DEFAULT 0,
+          details_json JSON NULL,
+          created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+          PRIMARY KEY (id),
+          UNIQUE KEY uq_payment_history_event_key (event_key),
+          KEY idx_payment_history_order_id (order_id),
+          KEY idx_payment_history_transaction_id (transaction_id),
+          KEY idx_payment_history_gateway_order_id (gateway_order_id),
+          KEY idx_payment_history_gateway_payment_id (gateway_payment_id),
+          KEY idx_payment_history_created_at (created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
+    })().catch((error: unknown) => {
+      globalThis.tajMysqlSchemaSetup = undefined;
+      throw error;
+    });
+  }
+
+  await globalThis.tajMysqlSchemaSetup;
+  return pool;
+}
+
+export async function initializeMySql() {
+  await getReadyPool();
 }
 
 function parseOrder(value: unknown): RestaurantOrder {
@@ -128,7 +201,8 @@ async function insertPaymentEvent(
 }
 
 export async function listRecentOrders(): Promise<RestaurantOrder[]> {
-  const [rows] = await getPool().query<OrderJsonRow[]>(
+  const pool = await getReadyPool();
+  const [rows] = await pool.query<OrderJsonRow[]>(
     `SELECT order_json
        FROM restaurant_orders
       WHERE created_at >= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 30 DAY)
@@ -138,7 +212,8 @@ export async function listRecentOrders(): Promise<RestaurantOrder[]> {
 }
 
 export async function saveRehydratedOrders(orders: RestaurantOrder[]) {
-  const connection = await getPool().getConnection();
+  const pool = await getReadyPool();
+  const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
     for (const order of orders) {
@@ -178,7 +253,8 @@ export async function createOrderWithPayment(
     throw new Error("A verified transaction ID is required to save a paid order.");
   }
 
-  const connection = await getPool().getConnection();
+  const pool = await getReadyPool();
+  const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
 
@@ -255,7 +331,8 @@ export async function updateOrderStatus(
   orderId: string,
   status: OrderStatus
 ): Promise<RestaurantOrder | null> {
-  const connection = await getPool().getConnection();
+  const pool = await getReadyPool();
+  const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
     const [rows] = await connection.execute<OrderJsonRow[]>(
@@ -284,7 +361,7 @@ export async function updateOrderStatus(
 }
 
 export async function recordPaymentHistoryEvent(event: PaymentHistoryEvent) {
-  const pool = getPool();
+  const pool = await getReadyPool();
   let orderId: string | null = null;
   if (event.gatewayOrderId || event.gatewayPaymentId || event.transactionId) {
     const [rows] = await pool.execute<RowDataPacket[]>(
@@ -312,7 +389,8 @@ export async function recordPaymentHistoryEvent(event: PaymentHistoryEvent) {
 }
 
 export async function matchesRecordedPaymentAmount(gatewayOrderId: string, totalInr: number) {
-  const [rows] = await getPool().execute<RowDataPacket[]>(
+  const pool = await getReadyPool();
+  const [rows] = await pool.execute<RowDataPacket[]>(
     `SELECT amount_minor
        FROM payment_history
       WHERE gateway_order_id = ? AND event_type = 'payment.order_created'
