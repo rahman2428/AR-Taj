@@ -52,6 +52,9 @@ export function getMySqlSetupDiagnosis(error: unknown) {
   if (message.includes("must include the name of an application database")) {
     return "DATABASE_URL is missing its database name. Add the application database name after the host and port.";
   }
+  if (message.includes("MYSQL_SSL_CA must contain PEM certificate contents")) {
+    return "MYSQL_SSL_CA must contain the TiDB CA certificate text, including its BEGIN and END CERTIFICATE lines. Do not enter a local file path.";
+  }
 
   switch (code) {
     case "ER_ACCESS_DENIED_ERROR":
@@ -119,8 +122,12 @@ function getPool() {
     connectTimeout: 10000
   };
 
-  if (process.env.MYSQL_SSL_CA) {
-    poolOptions.ssl = { ca: process.env.MYSQL_SSL_CA };
+  const mysqlSslCa = process.env.MYSQL_SSL_CA?.trim();
+  if (mysqlSslCa) {
+    if (!mysqlSslCa.includes("-----BEGIN CERTIFICATE-----") || !mysqlSslCa.includes("-----END CERTIFICATE-----")) {
+      throw new Error("MYSQL_SSL_CA must contain PEM certificate contents, not a file path.");
+    }
+    poolOptions.ssl = { ca: mysqlSslCa, rejectUnauthorized: true };
   } else if (process.env.NODE_ENV === "production") {
     poolOptions.ssl = { rejectUnauthorized: true };
   }

@@ -72,6 +72,34 @@ server-recorded Razorpay order before saving. The former browser-side signing fa
 removed because a secret embedded in client code cannot verify a payment. Use the Node.js runtime
 on Vercel for these MySQL-backed routes; the MySQL TCP driver is not for Cloudflare Workers.
 
+#### TiDB Cloud setup
+
+For TiDB Cloud Starter/Essential public endpoints:
+
+1. In TiDB Cloud SQL Editor, create a dedicated application database:
+
+   ```sql
+   CREATE DATABASE taj_ar_orders;
+   ```
+
+2. In TiDB Cloud **Connect**, select `taj_ar_orders` as the database (not `sys`) and use its
+   provided host, port, and username to set the Vercel `DATABASE_URL`:
+
+   ```text
+   mysql://USERNAME:URL_ENCODED_PASSWORD@HOST:4000/taj_ar_orders
+   ```
+
+   Use the actual values shown by TiDB Cloud. URL-encode special characters in the password.
+3. Download the CA certificate from the TiDB Cloud connection dialog. Set Vercel's
+   `MYSQL_SSL_CA` environment variable to the **contents** of that PEM certificate, including
+   the `BEGIN CERTIFICATE` and `END CERTIFICATE` lines—not the local path to the downloaded file.
+   The application verifies the server certificate and connects over TLS.
+4. Redeploy `ar-taj`. The application creates its order and payment-history tables in
+   `taj_ar_orders` on first request. The TiDB user needs permission to create and modify tables.
+
+The connection dialog's database selection is important: using `/sys` at the end of
+`DATABASE_URL` targets TiDB's system schema, not the application database.
+
 ## Cloudflare Deployment
 
 The app is deployed as a Cloudflare Worker through OpenNext. Model files are served from a
