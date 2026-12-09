@@ -39,6 +39,46 @@ export function isMySqlConfigured() {
   return Boolean(process.env.DATABASE_URL);
 }
 
+export function getMySqlSetupDiagnosis(error: unknown) {
+  const message = error instanceof Error ? error.message : "";
+  const code =
+    error && typeof error === "object" && "code" in error && typeof error.code === "string"
+      ? error.code
+      : "";
+
+  if (message.includes("points to the MySQL system schema")) {
+    return "DATABASE_URL selects a MySQL system schema. Change its database name to the application database created by your MySQL provider.";
+  }
+  if (message.includes("must include the name of an application database")) {
+    return "DATABASE_URL is missing its database name. Add the application database name after the host and port.";
+  }
+
+  switch (code) {
+    case "ER_ACCESS_DENIED_ERROR":
+      return "MySQL rejected the username or password. Check the DATABASE_URL credentials and URL-encode special characters.";
+    case "ER_BAD_DB_ERROR":
+      return "The database named in DATABASE_URL does not exist. Create that database, then use its exact name in DATABASE_URL.";
+    case "ER_DBACCESS_DENIED_ERROR":
+    case "ER_TABLEACCESS_DENIED_ERROR":
+      return "The MySQL user lacks permissions. Grant access to the selected database, including CREATE, SELECT, INSERT, UPDATE, and INDEX privileges.";
+    case "ENOTFOUND":
+    case "EAI_AGAIN":
+    case "ECONNREFUSED":
+    case "ETIMEDOUT":
+    case "ECONNRESET":
+      return "Vercel cannot reach the MySQL server. Check the host and port, enable provider access from Vercel, and verify any IP allowlist or network restrictions.";
+    case "HANDSHAKE_SSL_ERROR":
+    case "ERR_SSL_CERTIFICATE_VERIFY_FAILED":
+    case "CERT_HAS_EXPIRED":
+    case "UNABLE_TO_VERIFY_LEAF_SIGNATURE":
+      return "The MySQL TLS certificate could not be verified. Check your provider's TLS instructions and configure MYSQL_SSL_CA with its trusted CA certificate if required.";
+    default:
+      return code
+        ? `MySQL setup failed (${code}). Check DATABASE_URL, database permissions, provider network access, and TLS configuration.`
+        : "MySQL setup failed. Check DATABASE_URL, database permissions, provider network access, and TLS configuration.";
+  }
+}
+
 function getPool() {
   if (globalThis.tajMysqlPool) {
     return globalThis.tajMysqlPool;

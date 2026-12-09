@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import Razorpay from "razorpay";
 import {
+  getMySqlSetupDiagnosis,
   initializeMySql,
   isMySqlConfigured,
   recordPaymentHistoryEvent
@@ -21,12 +22,13 @@ export async function POST(request: Request) {
       try {
         await initializeMySql();
       } catch (error) {
-        console.error("[payment-order] Failed to initialize MySQL schema:", error);
+        const code =
+          error && typeof error === "object" && "code" in error && typeof error.code === "string"
+            ? error.code
+            : "CONFIGURATION_ERROR";
+        console.error(`[payment-order] MySQL initialization failed (${code}).`);
         return NextResponse.json(
-          {
-            error:
-              "Could not prepare payment storage. Check that DATABASE_URL points to your application database (not a system schema) and that its user can create tables."
-          },
+          { error: getMySqlSetupDiagnosis(error) },
           { status: 503 }
         );
       }
